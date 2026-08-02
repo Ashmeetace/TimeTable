@@ -1,0 +1,677 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="theme-color" content="#38BDF8">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="default">
+  <meta name="apple-mobile-web-app-title" content="Radial Timetable">
+  <title>Radial Timetable - Custom Category Colors</title>
+
+  <link rel="manifest" href='data:application/json,{"name":"Radial Timetable","short_name":"Timetable","start_url":".","display":"standalone","background_color":"#E0F2FE","theme_color":"#38BDF8","icons":[{"src":"https://cdn-icons-png.flaticon.com/512/3652/3652191.png","sizes":"192x192","type":"image/png"}]}'>
+
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script src="https://unpkg.com/react@18/umd/react.development.js" crossorigin></script>
+  <script src="https://unpkg.com/react-dom@18/umd/react-dom.development.js" crossorigin></script>
+  <script src="https://unpkg.com/@babel/standalone/babel.min.js"></script>
+  <link href="https://fonts.googleapis.com/css2?family=Fredoka:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+  
+  <style>
+    body {
+      font-family: 'Fredoka', sans-serif;
+      user-select: none;
+      -webkit-user-select: none;
+      overflow: hidden;
+    }
+    @keyframes floatSlow {
+      0%, 100% { transform: translateY(0px) rotate(0deg); }
+      50% { transform: translateY(-15px) rotate(3deg); }
+    }
+    .animate-float {
+      animation: floatSlow 8s ease-in-out infinite;
+    }
+    .animate-float-delayed {
+      animation: floatSlow 10s ease-in-out 2s infinite;
+    }
+  </style>
+</head>
+<body class="bg-sky-100 text-slate-800 h-screen w-screen overflow-hidden p-0 m-0">
+  <div id="root" class="h-full w-full"></div>
+
+  <script type="text/babel">
+    const { useState, useEffect, useRef } = React;
+
+    // Helper function to detect category based on task title
+    const getTaskCategoryInfo = (title) => {
+      const lower = title.toLowerCase();
+      
+      // Study & School -> Yellow
+      if (lower.includes('study') || lower.includes('school') || lower.includes('class') || lower.includes('math') || lower.includes('science') || lower.includes('read') || lower.includes('homework') || lower.includes('book') || lower.includes('assembly')) {
+        return {
+          type: 'yellow',
+          fillInner: '#FEF08A',
+          fillOuter: '#EAB308',
+          hoverBorder: '#CA8A04', // Darker yellow hover highlight
+          textColor: '#422006'
+        };
+      }
+      
+      // Meals -> Pink
+      if (lower.includes('lunch') || lower.includes('dinner') || lower.includes('breakfast') || lower.includes('snack') || lower.includes('eat') || lower.includes('food') || lower.includes('tasty')) {
+        return {
+          type: 'pink',
+          fillInner: '#FCE7F3',
+          fillOuter: '#EC4899',
+          hoverBorder: '#BE185D', // Darker pink hover highlight
+          textColor: '#831843'
+        };
+      }
+      
+      // Gaming & Sports -> Green
+      if (lower.includes('game') || lower.includes('sport') || lower.includes('play') || lower.includes('gym') || lower.includes('exercise') || lower.includes('playground') || lower.includes('run')) {
+        return {
+          type: 'green',
+          fillInner: '#DCFCE7',
+          fillOuter: '#22C55E',
+          hoverBorder: '#15803D', // Darker green hover highlight
+          textColor: '#052E16'
+        };
+      }
+
+      // Default / Others -> Purple
+      return {
+        type: 'purple',
+        fillInner: '#F3E8FF',
+        fillOuter: '#A855F7',
+        hoverBorder: '#7E22CE', // Darker purple hover highlight
+        textColor: '#3B0764'
+      };
+    };
+
+    const minutesTo12HourStr = (mins) => {
+      const normalized = (mins + 1440) % 1440;
+      let hours = Math.floor(normalized / 60);
+      const minutes = Math.floor(normalized % 60);
+      const ampm = hours >= 12 ? 'PM' : 'AM';
+      hours = hours % 12;
+      hours = hours ? hours : 12;
+      const strMins = minutes < 10 ? '0' + minutes : minutes;
+      return `${hours}:${strMins} ${ampm}`;
+    };
+
+    const minutesToInputStr = (mins) => {
+      const h = Math.floor(mins / 60).toString().padStart(2, '0');
+      const m = Math.floor(mins % 60).toString().padStart(2, '0');
+      return `${h}:${m}`;
+    };
+
+    const inputStrToMinutes = (val) => {
+      if (!val) return 0;
+      const [h, m] = val.split(':').map(Number);
+      return h * 60 + m;
+    };
+
+    const polarToCartesian = (centerX, centerY, radius, angleInDegrees) => {
+      const angleInRadians = (angleInDegrees - 90) * Math.PI / 180.0;
+      return {
+        x: centerX + (radius * Math.cos(angleInRadians)),
+        y: centerY + (radius * Math.sin(angleInRadians))
+      };
+    };
+
+    const describeSlicePath = (x, y, innerR, outerR, startAngle, endAngle) => {
+      if (endAngle - startAngle >= 360) endAngle = 359.99;
+      const startOuter = polarToCartesian(x, y, outerR, startAngle);
+      const endOuter = polarToCartesian(x, y, outerR, endAngle);
+      const startInner = polarToCartesian(x, y, innerR, endAngle);
+      const endInner = polarToCartesian(x, y, innerR, startAngle);
+      const largeArcFlag = endAngle - startAngle <= 180 ? "0" : "1";
+
+      return [
+        "M", startOuter.x, startOuter.y,
+        "A", outerR, outerR, 0, largeArcFlag, 1, endOuter.x, endOuter.y,
+        "L", startInner.x, startInner.y,
+        "A", innerR, innerR, 0, largeArcFlag, 0, endInner.x, endInner.y,
+        "Z"
+      ].join(" ");
+    };
+
+    const wrapTextIntoLines = (text, maxCharsPerLine = 12) => {
+      const words = text.split(' ');
+      const lines = [];
+      let currentLine = words[0] || '';
+
+      for (let i = 1; i < words.length; i++) {
+        if ((currentLine + ' ' + words[i]).length <= maxCharsPerLine) {
+          currentLine += ' ' + words[i];
+        } else {
+          lines.push(currentLine);
+          currentLine = words[i];
+        }
+      }
+      if (currentLine) lines.push(currentLine);
+      return lines;
+    };
+
+    function App() {
+      const [mode, setMode] = useState('school');
+      const [now, setNow] = useState(new Date());
+      const [notifPermission, setNotifPermission] = useState(
+        typeof Notification !== 'undefined' ? Notification.permission : 'default'
+      );
+      
+      const [taskTitle, setTaskTitle] = useState('');
+      const [startTimeVal, setStartTimeVal] = useState('08:00');
+      const [endTimeVal, setEndTimeVal] = useState('09:00');
+      
+      const [showAddModal, setShowAddModal] = useState(false);
+      const [hoveredIndex, setHoveredIndex] = useState(null);
+      const [editingTaskIndex, setEditingTaskIndex] = useState(null);
+      const [editFormData, setEditFormData] = useState({ title: '', startMins: 0, endMins: 0 });
+
+      const lastNotifiedTaskKey = useRef('');
+
+      const [schedules, setSchedules] = useState(() => {
+        const saved = localStorage.getItem('radial_timetable_data');
+        if (saved) {
+          try { return JSON.parse(saved); } catch(e){}
+        }
+        return {
+          school: [
+            { title: "Morning Assembly & Prayer", startMins: 480, endMins: 540 },
+            { title: "Mathematics & Fun Numbers", startMins: 540, endMins: 660 },
+            { title: "Yummy Lunch & Playground", startMins: 660, endMins: 720 },
+            { title: "Science Experiments Lab", startMins: 720, endMins: 840 },
+            { title: "Games, Sports & Gymnastics", startMins: 840, endMins: 930 }
+          ],
+          home: [
+            { title: "Tasty Snack & Playtime", startMins: 960, endMins: 1050 },
+            { title: "Homework & Story Reading", startMins: 1050, endMins: 1140 },
+            { title: "Dinner with Family", startMins: 1140, endMins: 1260 }
+          ]
+        };
+      });
+
+      useEffect(() => {
+        localStorage.setItem('radial_timetable_data', JSON.stringify(schedules));
+      }, [schedules]);
+
+      useEffect(() => {
+        if ('serviceWorker' in navigator) {
+          const swCode = `
+            self.addEventListener('install', (e) => self.skipWaiting());
+            self.addEventListener('activate', (e) => e.waitUntil(self.clients.claim()));
+          `;
+          const blob = new Blob([swCode], { type: 'application/javascript' });
+          const blobUrl = URL.createObjectURL(blob);
+          navigator.serviceWorker.register(blobUrl).catch(() => {});
+        }
+      }, []);
+
+      useEffect(() => {
+        const timer = setInterval(() => {
+          const dateNow = new Date();
+          setNow(dateNow);
+
+          if (typeof Notification !== 'undefined' && Notification.permission === 'granted') {
+            const currentMins = dateNow.getHours() * 60 + dateNow.getMinutes();
+            const activeList = schedules[mode];
+            const startingTask = activeList.find(t => t.startMins === currentMins);
+
+            if (startingTask) {
+              const taskKey = `${mode}-${startingTask.title}-${currentMins}`;
+              if (lastNotifiedTaskKey.current !== taskKey) {
+                lastNotifiedTaskKey.current = taskKey;
+                
+                if (navigator.serviceWorker && navigator.serviceWorker.controller) {
+                  navigator.serviceWorker.ready.then(registration => {
+                    registration.showNotification(`🔔 Activity Time: ${startingTask.title}`, {
+                      body: `It is now ${minutesTo12HourStr(startingTask.startMins)}! Time for ${startingTask.title}.`,
+                      icon: 'https://cdn-icons-png.flaticon.com/512/3652/3652191.png',
+                      vibrate: [200, 100, 200]
+                    });
+                  });
+                } else {
+                  new Notification(`🔔 Activity Time: ${startingTask.title}`, {
+                    body: `It is now ${minutesTo12HourStr(startingTask.startMins)}! Time for ${startingTask.title}.`,
+                    icon: 'https://cdn-icons-png.flaticon.com/512/3652/3652191.png'
+                  });
+                }
+              }
+            }
+          }
+        }, 1000);
+
+        return () => clearInterval(timer);
+      }, [schedules, mode]);
+
+      const requestNotifPermission = async () => {
+        if (!('Notification' in window)) {
+          alert('Notifications are not supported on this device/browser.');
+          return;
+        }
+        const res = await Notification.requestPermission();
+        setNotifPermission(res);
+        if (res === 'granted') {
+          new Notification("🎉 Notifications Active!", {
+            body: "You will now be notified when scheduled tasks begin.",
+            icon: "https://cdn-icons-png.flaticon.com/512/3652/3652191.png"
+          });
+        }
+      };
+
+      const activeList = schedules[mode];
+      const currentMinutes = now.getHours() * 60 + now.getMinutes() + now.getSeconds() / 60;
+      
+      const currentTask = activeList.find(
+        t => currentMinutes >= t.startMins && currentMinutes < t.endMins
+      );
+
+      const handleAddTask = (e) => {
+        e.preventDefault();
+        if (!taskTitle.trim()) return;
+
+        const startMins = inputStrToMinutes(startTimeVal);
+        const endMins = inputStrToMinutes(endTimeVal);
+
+        if (endMins <= startMins) {
+          alert("End time must be after Start time!");
+          return;
+        }
+
+        const newTask = { title: taskTitle, startMins, endMins };
+
+        setSchedules(prev => ({
+          ...prev,
+          [mode]: [...prev[mode], newTask].sort((a, b) => a.startMins - b.startMins)
+        }));
+
+        setTaskTitle('');
+        setShowAddModal(false);
+      };
+
+      const handleTaskClick = (index) => {
+        const task = activeList[index];
+        setEditingTaskIndex(index);
+        setEditFormData({
+          title: task.title,
+          startMins: task.startMins,
+          endMins: task.endMins
+        });
+      };
+
+      const handleSaveEdit = () => {
+        if (editFormData.endMins <= editFormData.startMins) {
+          alert("End time must be after Start time!");
+          return;
+        }
+
+        setSchedules(prev => {
+          const list = [...prev[mode]];
+          list[editingTaskIndex] = {
+            ...list[editingTaskIndex],
+            title: editFormData.title,
+            startMins: editFormData.startMins,
+            endMins: editFormData.endMins
+          };
+          return { ...prev, [mode]: list.sort((a, b) => a.startMins - b.startMins) };
+        });
+        setEditingTaskIndex(null);
+      };
+
+      const handleDeleteTask = () => {
+        setSchedules(prev => ({
+          ...prev,
+          [mode]: prev[mode].filter((_, i) => i !== editingTaskIndex)
+        }));
+        setEditingTaskIndex(null);
+      };
+
+      const currentHandAngle = (currentMinutes / 1440) * 360;
+
+      const renderSlice = (item, index, isHovered) => {
+        const startAngle = (item.startMins / 1440) * 360;
+        const endAngle = (item.endMins / 1440) * 360;
+        const midAngle = (startAngle + endAngle) / 2;
+        const isActive = currentMinutes >= item.startMins && currentMinutes < item.endMins;
+
+        const innerR = isHovered ? 185 : 200;
+        const outerR = isHovered ? 445 : 380;
+        const textRadius = (innerR + outerR) / 2;
+        
+        const pos = polarToCartesian(500, 500, textRadius, midAngle);
+        const catInfo = getTaskCategoryInfo(item.title);
+
+        let textRotation = midAngle;
+        if (midAngle > 90 && midAngle < 270) {
+          textRotation += 180;
+        }
+
+        const lines = wrapTextIntoLines(item.title, isHovered ? 16 : 10);
+        const lineHeight = isHovered ? 22 : 18;
+        const totalHeight = (lines.length - 1) * lineHeight;
+
+        const gradId = `cat-grad-${index}`;
+
+        return (
+          <g 
+            key={index} 
+            className="cursor-pointer transition-all duration-300"
+            onMouseEnter={() => setHoveredIndex(index)}
+            onMouseLeave={() => setHoveredIndex(null)}
+            onClick={() => handleTaskClick(index)}
+          >
+            <defs>
+              <radialGradient id={gradId} cx="50%" cy="50%" r="50%" fx="50%" fy="50%">
+                <stop offset="0%" stopColor={catInfo.fillInner} />
+                <stop offset="100%" stopColor={catInfo.fillOuter} />
+              </radialGradient>
+            </defs>
+
+            {/* Slice Segment with Black Default Borders & Darker Category Highlight on Hover */}
+            <path
+              d={describeSlicePath(500, 500, innerR, outerR, startAngle, endAngle)}
+              fill={`url(#${gradId})`}
+              stroke={isHovered ? catInfo.hoverBorder : (isActive ? '#FF4757' : '#000000')}
+              strokeWidth={isHovered ? '7' : (isActive ? '5' : '3')}
+              style={{
+                filter: isHovered 
+                  ? `drop-shadow(0px 0px 14px ${catInfo.hoverBorder})` 
+                  : 'drop-shadow(0px 2px 4px rgba(0, 0, 0, 0.4))',
+                transition: 'all 0.25s cubic-bezier(0.34, 1.56, 0.64, 1)'
+              }}
+            />
+
+            <g transform={`translate(${pos.x}, ${pos.y}) rotate(${textRotation})`}>
+              {lines.map((line, lIdx) => (
+                <text
+                  key={lIdx}
+                  x="0"
+                  y={lIdx * lineHeight - totalHeight / 2}
+                  fill={catInfo.textColor}
+                  fontSize={isHovered ? "20" : "15"}
+                  fontWeight="700"
+                  textAnchor="middle"
+                  dominantBaseline="central"
+                  className="pointer-events-none uppercase tracking-wide"
+                >
+                  {line}
+                </text>
+              ))}
+
+              {isHovered && (
+                <text
+                  x="0"
+                  y={(lines.length) * lineHeight - totalHeight / 2 + 8}
+                  fill={catInfo.textColor}
+                  fontSize="14"
+                  fontWeight="800"
+                  textAnchor="middle"
+                  dominantBaseline="central"
+                  className="pointer-events-none"
+                >
+                  {`${minutesTo12HourStr(item.startMins)} - ${minutesTo12HourStr(item.endMins)}`}
+                </text>
+              )}
+            </g>
+          </g>
+        );
+      };
+
+      return (
+        <div className="relative h-screen w-screen flex items-center justify-center bg-gradient-to-br from-sky-100 via-amber-50 to-pink-100 overflow-hidden">
+          
+          <div className="absolute top-10 left-10 w-72 h-72 bg-pink-200/40 rounded-full blur-2xl animate-float pointer-events-none"></div>
+          <div className="absolute bottom-10 right-10 w-96 h-96 bg-amber-200/40 rounded-full blur-3xl animate-float-delayed pointer-events-none"></div>
+          <div className="absolute top-1/3 right-12 w-64 h-64 bg-sky-200/50 rounded-full blur-2xl animate-float pointer-events-none"></div>
+
+          {/* Header Controls */}
+          <div className="absolute top-4 left-4 right-4 flex justify-between items-center z-20 pointer-events-none">
+            <div className="flex bg-white/90 backdrop-blur-md p-1.5 rounded-2xl border-2 border-white/80 shadow-lg pointer-events-auto">
+              <button 
+                onClick={() => setMode('school')}
+                className={`px-4 sm:px-5 py-2 rounded-xl text-base sm:text-lg font-black transition-all ${
+                  mode === 'school' ? 'bg-sky-400 text-white shadow-md scale-105' : 'text-slate-500 hover:text-slate-800'
+                }`}
+              >
+                🏫 School
+              </button>
+              <button 
+                onClick={() => setMode('home')}
+                className={`px-4 sm:px-5 py-2 rounded-xl text-base sm:text-lg font-black transition-all ${
+                  mode === 'home' ? 'bg-pink-400 text-white shadow-md scale-105' : 'text-slate-500 hover:text-slate-800'
+                }`}
+              >
+                🏠 Home
+              </button>
+            </div>
+
+            <div className="flex gap-2 pointer-events-auto">
+              {notifPermission !== 'granted' && (
+                <button
+                  onClick={requestNotifPermission}
+                  className="bg-sky-500 hover:bg-sky-400 text-white font-black px-4 py-2.5 rounded-2xl text-sm sm:text-base shadow-lg border-2 border-sky-300 animate-bounce"
+                >
+                  🔔 Enable Alerts
+                </button>
+              )}
+
+              <button
+                onClick={() => setShowAddModal(true)}
+                className="bg-amber-400 hover:bg-amber-300 text-slate-900 font-black px-5 py-2.5 rounded-2xl text-base sm:text-lg shadow-lg transition-transform active:scale-95 border-2 border-amber-200"
+              >
+                + Add Task
+              </button>
+            </div>
+          </div>
+
+          {/* Full SVG Radial Wheel Canvas */}
+          <div className="w-full h-full flex items-center justify-center p-2 relative z-10">
+            <svg viewBox="0 0 1000 1000" className="w-full h-full max-h-screen max-w-screen drop-shadow-xl overflow-visible">
+
+              <defs>
+                {/* Dark Charcoal Wheel Background Gradient (Not Blue) */}
+                <radialGradient id="dark-wheel-bg" cx="50%" cy="50%" r="50%" fx="50%" fy="50%">
+                  <stop offset="0%" stopColor="#1F2937" />
+                  <stop offset="100%" stopColor="#111827" />
+                </radialGradient>
+              </defs>
+
+              {/* DARK NON-BLUE WHEEL BASE */}
+              <circle cx="500" cy="500" r="460" fill="url(#dark-wheel-bg)" stroke="#374151" strokeWidth="12" />
+
+              {/* 12 Hour Dial Numbers */}
+              {[...Array(12)].map((_, i) => {
+                const angle = i * 30;
+                const pos = polarToCartesian(500, 500, 425, angle);
+                const hourLabel = i === 0 ? 12 : i * 2;
+                return (
+                  <text 
+                    key={i} 
+                    x={pos.x} 
+                    y={pos.y} 
+                    fill="#9CA3AF" 
+                    fontSize="22" 
+                    fontWeight="700" 
+                    textAnchor="middle" 
+                    dominantBaseline="central"
+                  >
+                    {hourLabel}
+                  </text>
+                );
+              })}
+
+              <g className="unhovered-slices">
+                {activeList.map((item, index) => {
+                  if (hoveredIndex === index) return null;
+                  return renderSlice(item, index, false);
+                })}
+              </g>
+
+              {hoveredIndex !== null && activeList[hoveredIndex] && (
+                <g className="hovered-slice-top">
+                  {renderSlice(activeList[hoveredIndex], hoveredIndex, true)}
+                </g>
+              )}
+
+              {(() => {
+                const dotPos = polarToCartesian(500, 500, 460, currentHandAngle);
+                return (
+                  <g className="pointer-events-none z-30">
+                    <circle cx={dotPos.x} cy={dotPos.y} r="14" fill="none" stroke="#FF6B6B" strokeWidth="2" opacity="0.6" />
+                    <circle 
+                      cx={dotPos.x} 
+                      cy={dotPos.y} 
+                      r="9" 
+                      fill="#FF4757" 
+                      stroke="#FFFFFF" 
+                      strokeWidth="2.5" 
+                      style={{ filter: 'drop-shadow(0px 0px 6px #FF4757)' }}
+                    />
+                  </g>
+                );
+              })()}
+
+              <circle cx="500" cy="500" r="170" fill="#FFFFFF" stroke="#38BDF8" strokeWidth="10" />
+            </svg>
+
+            <div className="absolute inset-0 flex flex-col items-center justify-center text-center pointer-events-none">
+              <div className="text-4xl sm:text-6xl font-black text-sky-500 tracking-wider bg-white/95 px-6 py-2 rounded-3xl border-2 border-sky-200 shadow-md">
+                {minutesTo12HourStr(currentMinutes)}
+              </div>
+              <div className="mt-2 text-sm sm:text-base font-extrabold uppercase tracking-widest text-slate-400">
+                Current Activity
+              </div>
+              <div className="text-xl sm:text-3xl font-black text-slate-800 max-w-[240px] truncate">
+                {currentTask ? currentTask.title : "Free Time! 🎉"}
+              </div>
+            </div>
+          </div>
+
+          {/* Add Task Modal */}
+          {showAddModal && (
+            <div className="fixed inset-0 bg-slate-900/40 backdrop-blur-sm flex items-center justify-center p-4 z-50">
+              <form onSubmit={handleAddTask} className="bg-white border-2 border-slate-100 rounded-3xl p-6 w-full max-w-md shadow-2xl space-y-4">
+                <h3 className="text-2xl font-black text-sky-500">Add New Task to Wheel</h3>
+                <div>
+                  <label className="text-xs text-slate-500 uppercase font-black">Task Name</label>
+                  <input
+                    type="text"
+                    placeholder="E.g., Reading Story Books"
+                    value={taskTitle}
+                    onChange={(e) => setTaskTitle(e.target.value)}
+                    className="w-full bg-slate-50 border-2 border-slate-200 rounded-xl px-4 py-2.5 mt-1 text-xl text-slate-800 font-bold focus:outline-none focus:border-sky-400"
+                    required
+                  />
+                </div>
+                <div className="grid grid-cols-2 gap-3">
+                  <div>
+                    <label className="text-xs text-slate-500 uppercase font-black">Start Time</label>
+                    <input
+                      type="time"
+                      value={startTimeVal}
+                      onChange={(e) => setStartTimeVal(e.target.value)}
+                      className="w-full bg-slate-50 border-2 border-slate-200 rounded-xl px-3 py-2.5 mt-1 text-sky-600 font-black text-lg focus:outline-none"
+                    />
+                  </div>
+                  <div>
+                    <label className="text-xs text-slate-500 uppercase font-black">End Time</label>
+                    <input
+                      type="time"
+                      value={endTimeVal}
+                      onChange={(e) => setEndTimeVal(e.target.value)}
+                      className="w-full bg-slate-50 border-2 border-slate-200 rounded-xl px-3 py-2.5 mt-1 text-sky-600 font-black text-lg focus:outline-none"
+                    />
+                  </div>
+                </div>
+
+                <div className="flex justify-end gap-3 pt-3">
+                  <button
+                    type="button"
+                    onClick={() => setShowAddModal(false)}
+                    className="bg-slate-100 hover:bg-slate-200 text-slate-600 px-5 py-2.5 rounded-xl font-bold text-base"
+                  >
+                    Cancel
+                  </button>
+                  <button
+                    type="submit"
+                    className="bg-sky-400 hover:bg-sky-300 text-white px-6 py-2.5 rounded-xl font-black text-base shadow-md"
+                  >
+                    Add Task
+                  </button>
+                </div>
+              </form>
+            </div>
+          )}
+
+          {/* Edit/Delete Task Modal */}
+          {editingTaskIndex !== null && (
+            <div className="fixed inset-0 bg-slate-900/40 backdrop-blur-sm flex items-center justify-center p-4 z-50">
+              <div className="bg-white border-2 border-slate-100 rounded-3xl p-6 w-full max-w-md shadow-2xl space-y-4">
+                <h3 className="text-2xl font-black text-sky-500">Edit Task Slices</h3>
+                <div>
+                  <label className="text-xs text-slate-500 uppercase font-black">Task Name</label>
+                  <input
+                    type="text"
+                    value={editFormData.title}
+                    onChange={(e) => setEditFormData({ ...editFormData, title: e.target.value })}
+                    className="w-full bg-slate-50 border-2 border-slate-200 rounded-xl px-4 py-2.5 mt-1 text-xl text-slate-800 font-bold focus:outline-none focus:border-sky-400"
+                  />
+                </div>
+                <div className="grid grid-cols-2 gap-3">
+                  <div>
+                    <label className="text-xs text-slate-500 uppercase font-black">Start Time</label>
+                    <input
+                      type="time"
+                      value={minutesToInputStr(editFormData.startMins)}
+                      onChange={(e) => setEditFormData({ ...editFormData, startMins: inputStrToMinutes(e.target.value) })}
+                      className="w-full bg-slate-50 border-2 border-slate-200 rounded-xl px-3 py-2.5 mt-1 text-sky-600 font-black text-lg focus:outline-none"
+                    />
+                  </div>
+                  <div>
+                    <label className="text-xs text-slate-500 uppercase font-black">End Time</label>
+                    <input
+                      type="time"
+                      value={minutesToInputStr(editFormData.endMins)}
+                      onChange={(e) => setEditFormData({ ...editFormData, endMins: inputStrToMinutes(e.target.value) })}
+                      className="w-full bg-slate-50 border-2 border-slate-200 rounded-xl px-3 py-2.5 mt-1 text-sky-600 font-black text-lg focus:outline-none"
+                    />
+                  </div>
+                </div>
+
+                <div className="flex justify-between items-center pt-2">
+                  <button
+                    onClick={handleDeleteTask}
+                    className="bg-rose-100 hover:bg-rose-200 text-rose-600 px-4 py-2.5 rounded-xl font-black transition-colors text-base"
+                  >
+                    🗑️ Delete
+                  </button>
+                  <div className="flex gap-2">
+                    <button
+                      onClick={() => setEditingTaskIndex(null)}
+                      className="bg-slate-100 hover:bg-slate-200 text-slate-600 px-5 py-2.5 rounded-xl font-bold text-base"
+                    >
+                      Cancel
+                    </button>
+                    <button
+                      onClick={handleSaveEdit}
+                      className="bg-sky-400 hover:bg-sky-300 text-white px-6 py-2.5 rounded-xl font-black text-base shadow-md"
+                    >
+                      Save
+                    </button>
+                  </div>
+                </div>
+              </div>
+            </div>
+          )}
+
+        </div>
+      );
+    }
+
+    const root = ReactDOM.createRoot(document.getElementById('root'));
+    root.render(<App />);
+  </script>
+</body>
+</html>
